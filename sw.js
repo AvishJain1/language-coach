@@ -1,6 +1,6 @@
 // Offline support: cache the whole app on install and serve it from the cache.
 // Change VERSION whenever a file changes, so installed copies pick up the update.
-const VERSION = 'parley-f175f9e8';
+const VERSION = 'parley-a97db165';
 const PREFIX = 'parley-';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
