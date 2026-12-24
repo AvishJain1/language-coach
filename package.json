@@ -1,0 +1,11 @@
+{
+  "name": "parley",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Learn the phrases you'll use, then hold a conversation. Free, offline, no account.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "python3 -m http.server 8080"
+  }
+}
