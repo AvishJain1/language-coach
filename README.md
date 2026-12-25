@@ -10,7 +10,7 @@ Free, works offline, installs to your home screen, and needs no account.
 
 [**Open Parley →**](https://avishjain1.github.io/language-coach/)
 
-<img src="docs/screenshots/home.png.png" width="760" alt="Home: situations as a thread of speech bubbles">
+<img src="docs/screenshots/home.png" width="760" alt="Home: situations as a thread of speech bubbles">
 
 </div>
 
@@ -33,13 +33,21 @@ Most language apps teach you to say that the elephant drinks milk. Parley teache
 
 ## Screenshots
 
-<img src="docs/screenshots/talk.png.png" width="49%" alt="A role-play conversation in Spanish">
-<img src="docs/screenshots/l-Putittogether.png.png" width="49%" alt="Building a phrase from tiles">
-<img src="docs/screenshots/pack.png.png" width="49%" alt="A pack of your own">
-<img src="docs/screenshots/phrases.png.png" width="49%" alt="The phrasebook">
-<img src="docs/screenshots/dark.png.png" width="49%" alt="Dark theme, learning Italian">
-<img src="docs/screenshots/phone-home.png.png" width="30%" alt="French on a phone">
-<img src="docs/screenshots/phone-talk.png.png" width="30%" alt="A conversation on a phone">
+<img src="docs/screenshots/talk.png" width="49%" alt="A role-play conversation in Spanish">
+<img src="docs/screenshots/l-Putittogether.png" width="49%" alt="Building a phrase from tiles">
+<img src="docs/screenshots/pack.png" width="49%" alt="A pack of your own">
+<img src="docs/screenshots/phrases.png" width="49%" alt="The phrasebook">
+<img src="docs/screenshots/dark.png" width="49%" alt="Dark theme, learning Italian">
+<img src="docs/screenshots/phone-home.png" width="30%" alt="French on a phone">
+<img src="docs/screenshots/phone-talk.png" width="30%" alt="A conversation on a phone">
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `1` to `4` | Pick an answer |
+| `Enter` | Check, or go on |
+| `Backspace` | Take back the last word tile |
 
 ## How it's built
 
