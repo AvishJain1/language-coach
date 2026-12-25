@@ -1,7 +1,7 @@
 {
   "name": "Parley: language coach",
   "short_name": "Parley",
-  "description": "Learn the phrases you'll use, then hold a conversation. Free, offline, no account.",
+  "description": "Learn Spanish from A1 to C2 with listening, speaking, reading and writing, plus everyday phrases in four languages. Free, offline, no account.",
   "start_url": "./",
   "scope": "./",
   "id": "./",
@@ -39,6 +39,10 @@
     {
       "name": "Review",
       "url": "./#/review"
+    },
+    {
+      "name": "Tense drills",
+      "url": "./#/tenses"
     },
     {
       "name": "Phrasebook",

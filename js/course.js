@@ -121,9 +121,11 @@ export const COURSE = UNITS.map((u, n) => ({
   talk: u.talk.split(' ').map((x) => ({ who: x[0] === 'm' ? 'me' : 'them', i: Number(x.slice(1)) })),
 }));
 export const PHRASES = COURSE.flatMap((u) => u.phrases);
-// Phrases from your own packs, kept beside the course so lessons and reviews treat them alike.
+// Phrases from your own packs, and the cards of the Spanish levels, kept beside the course so lessons and reviews treat them alike.
 let own = [];
 export const setOwn = (list) => { own = list; };
-export const phrase = (id) => PHRASES.find((p) => p.id === id) || own.find((p) => p.id === id);
-/** Everything that has this column filled in: the course, and packs in that language. */
-export const known = (col) => [...own.filter((p) => p[col]), ...PHRASES];
+let more = { find: () => null, words: [] };
+export const addCards = (source) => { more = source; };
+export const phrase = (id) => PHRASES.find((p) => p.id === id) || own.find((p) => p.id === id) || more.find(id);
+/** Everything that has this column filled in: the course, the words of the levels, and packs in that language. */
+export const known = (col) => [...own.filter((p) => p[col]), ...PHRASES, ...more.words.filter((p) => p[col])];

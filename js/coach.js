@@ -2,15 +2,17 @@
 import { todayKey, addDays, streak } from './dates.js';
 import { COURSE, known, phrase } from './course.js';
 
-export const emptyState = () => ({ v: 1, lang: null, prog: {}, days: {}, xp: null, xpDays: {}, packs: [], settings: { theme: 'auto', goal: 20, slow: false, speak: false } });
+export const freshCefr = () => ({ level: null, view: null, placed: null, floor: 1, best: {}, tests: {}, drafts: {} });
+export const emptyState = () => ({ v: 2, lang: null, prog: {}, days: {}, xp: null, xpDays: {}, packs: [], cefr: freshCefr(), myp: { phase: 'p1', best: {}, self: {}, rubric: {} }, tense: {}, settings: { theme: 'auto', goal: 20, slow: false, speak: false, accent: 'es-ES', drill: { mode: 'mix', set: '' } } });
 export function migrate(s) {
-  s.settings = { ...emptyState().settings, ...s.settings }; s.packs ||= []; s.xpDays ||= {};
+  s.settings = { ...emptyState().settings, ...s.settings }; s.packs ||= []; s.xpDays ||= {}; s.v = 2;
+  s.cefr = { ...freshCefr(), ...s.cefr }; s.myp = { ...emptyState().myp, ...s.myp }; s.tense ||= {};
   // Answers given before points existed still count.
   s.xp ??= Object.values(s.days).reduce((n, x) => n + x, 0) * 10; return s;
 }
 
 /* ---------- Points ---------- */
-const WORTH = { choose: 5, read: 5, listen: 8, build: 10, type: 15, speak: 15, reply: 10 };
+const WORTH = { choose: 5, read: 5, pick: 5, listen: 8, build: 10, gap: 12, type: 15, speak: 15, reply: 10 };
 /** Harder questions earn more. A question that comes round again after a miss earns less. */
 export const worth = (kind, again) => (again ? 3 : WORTH[kind] || 0);
 export function earn(s, n, today = todayKey()) { s.xp = (s.xp || 0) + n; s.xpDays[today] = (s.xpDays[today] || 0) + n; return n; }
@@ -73,9 +75,11 @@ export function shuffle(list, rnd = Math.random) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+/** A phrase goes with phrases, and a word from a level with words from that level. */
+const like = (x, p) => (x.level || '') === (p.level || '');
 /** Wrong choices: from the same unit first, never with the same text as the answer. */
-export function options(p, col, rnd = Math.random, n = 4, lang = Object.keys(p).find((k) => k.length === 2 && k !== 'en')) {
-  const all = known(lang); const other = col === 'en' ? lang : 'en';
+export function options(p, col, rnd = Math.random, n = 4, lang = col === 'en' ? Object.keys(p).find((k) => k.length === 2 && k !== 'en' && k !== 'id') : col) {
+  const all = known(lang).filter((x) => like(x, p)); const other = col === 'en' ? lang : 'en';
   const pool = [...shuffle(all.filter((x) => x.unit === p.unit && x.id !== p.id), rnd), ...shuffle(all.filter((x) => x.unit !== p.unit), rnd)];
   const out = [p];
   for (const x of pool) { if (out.length === n) break; if (!out.some((o) => plain(o[col]) === plain(x[col]) || plain(o[other]) === plain(x[other]))) out.push(x); }
@@ -85,11 +89,22 @@ export function options(p, col, rnd = Math.random, n = 4, lang = Object.keys(p).
 export function tiles(p, lang, rnd = Math.random) {
   const own = words(p[lang]);
   const have = new Set(own.map(plain));
-  const extra = shuffle(known(lang).filter((x) => x.id !== p.id).flatMap((x) => words(x[lang])).filter((w) => !have.has(plain(w)) && plain(w).length > 1), rnd);
+  const extra = shuffle(known(lang).filter((x) => x.id !== p.id && like(x, p)).flatMap((x) => words(x[lang])).filter((w) => !have.has(plain(w)) && plain(w).length > 1), rnd);
   const spare = [];
   for (const w of extra) { if (spare.length === (own.length > 4 ? 2 : 3)) break; if (!spare.some((x) => plain(x) === plain(w))) spare.push(w); }
   return shuffle([...own, ...spare], rnd);
 }
+
+/** Tasks for the words of a level, five at a time: meet them, recognise them, then write or say them. */
+export function wordTasks(ids, { voice = false, speak = false, fresh = () => true, rnd = Math.random }) {
+  const out = []; const kinds = voice ? ['choose', 'listen', 'read'] : ['choose', 'read'];
+  for (let i = 0; i < ids.length; i += 5) { const five = ids.slice(i, i + 5); five.filter(fresh).forEach((id) => out.push({ kind: 'meet', id })); shuffle(five, rnd).forEach((id, k) => out.push({ kind: kinds[k % kinds.length], id })); shuffle(five, rnd).forEach((id, k) => out.push({ kind: speak && k % 3 === 2 ? 'speak' : 'type', id })); }
+  return out;
+}
+/** A word's example with the word itself left out, when it's there to be left out. */
+export function cloze(w) { if (!w.ex) return ''; const core = w.es.replace(/^(el|la|los|las) /, ''); const r = new RegExp(`(?<!\\p{L})${core.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'iu'); return r.test(w.ex) ? w.ex.replace(r, '___') : ''; }
+/** Forgetting the article isn't the same as not knowing the word. The wrong article still is. */
+export function markWord(typed, w, lang) { const m = mark(typed, w[lang]); return m === 'wrong' && w.level && /^(el|la|los|las) /.test(w[lang]) && ['exact', 'accents'].includes(mark(typed, w[lang].replace(/^\S+ /, ''))) ? 'article' : m; }
 
 /** Tasks for one lesson: meet each phrase, then recognise it, build it and write it. */
 export function lesson(ids, { lang, voice = false, speak = false, fresh = () => true, rnd = Math.random }) {
@@ -106,10 +121,12 @@ export function lesson(ids, { lang, voice = false, speak = false, fresh = () => 
   // Building a one-word phrase is no exercise, so ask for it in writing.
   return out.map((t) => (t.kind === 'build' && words(phrase(t.id)[lang]).length < 2 ? { ...t, kind: 'choose' } : t));
 }
-export const reviewTasks = (ids, o) => ids.slice(0, 15).map((id, k) => ({ id, kind: [o.voice ? 'listen' : 'read', 'type', words(phrase(id)[o.lang]).length > 1 ? 'build' : 'choose', o.speak ? 'speak' : 'type'][k % 4] }));
+/** Grammar and tense cards ask their own question. Words and phrases take turns at being heard, written, built and said. */
+const own = (id) => { const p = phrase(id); return p.kind ? { id, kind: p.kind } : null; };
+export const reviewTasks = (ids, o) => ids.slice(0, 15).map((id, k) => own(id) || { id, kind: [o.voice ? 'listen' : 'read', 'type', words(phrase(id)[o.lang]).length > 1 ? 'build' : 'choose', o.speak ? 'speak' : 'type'][k % 4] });
 
 /** Two looks at each mistake: recognise it, then write it. */
-export const mistakeTasks = (ids, o) => { const list = ids.slice(0, 8); return [...list.map((id, k) => ({ id, kind: o.voice && k % 2 ? 'listen' : 'read' })), ...list.map((id, k) => ({ id, kind: o.speak && k % 2 ? 'speak' : 'type' }))]; };
+export const mistakeTasks = (ids, o) => { const list = ids.slice(0, 8); const again = list.filter((id) => !own(id)); return [...list.map((id, k) => own(id) || { id, kind: o.voice && k % 2 ? 'listen' : 'read' }), ...again.map((id, k) => ({ id, kind: o.speak && k % 2 ? 'speak' : 'type' }))]; };
 
 export const partIds = (n, part) => COURSE[n].phrases.slice(part === 'a' ? 0 : 5, part === 'a' ? 5 : 10).map((p) => p.id);
 /** The first thing not yet done, in order. */

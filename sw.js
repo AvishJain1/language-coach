@@ -1,6 +1,6 @@
 // Offline support: cache the whole app on install and serve it from the cache.
 // Change VERSION whenever a file changes, so installed copies pick up the update.
-const VERSION = 'parley-608b9d93';
+const VERSION = 'parley-78d72922';
 const PREFIX = 'parley-';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
@@ -12,14 +12,37 @@ const SHELL = [
   'icons/icon-maskable-512.png',
   'icons/icon.svg',
   'js/app.js',
+  'js/cards.js',
+  'js/claude.js',
   'js/coach.js',
+  'js/common.js',
   'js/course.js',
   'js/dates.js',
+  'js/drills.js',
+  'js/es-a.js',
+  'js/es-b.js',
+  'js/es-c.js',
+  'js/es-myp.js',
+  'js/es-tests.js',
+  'js/format.js',
   'js/icons.js',
+  'js/ladder.js',
+  'js/levels.js',
+  'js/marking.js',
+  'js/myp.js',
   'js/packs.js',
+  'js/run.js',
+  'js/scenes.js',
   'js/speech.js',
+  'js/spotting.js',
+  'js/steps.js',
   'js/store.js',
+  'js/studio.js',
+  'js/tenses.js',
+  'js/tour.js',
+  'js/tutor.js',
   'js/ui.js',
+  'js/verbs.js',
 ];
 
 self.addEventListener('install', (e) => {
