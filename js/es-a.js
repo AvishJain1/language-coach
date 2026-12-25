@@ -376,7 +376,7 @@ Termina en la playa. No está lejos: son cinco minutos. ¡Lleva agua y una gorra
 ? Where are the craft shops cheapest? | At the end of calle del Pez / In the main square / By the beach | “Las del final de la calle son más baratas.”
 ? Which day shouldn't you go to the market? | Monday / Sunday / Saturday | “Todos los días menos el lunes.”
 == write | message | 40-90 | cmd*3 | calle ; esquina ; semáforo ; derecha ; izquierda ; puente ; cerca ; lejos ; sigue ; cruza
-A friend is coming to your home from the station. Write directions, with at least three commands.
+A friend is coming to your home from the station. Write directions, with at least three different commands.
 = Sal de la estación y cruza la calle. Sigue recto hasta el semáforo y gira a la derecha. Después toma la primera calle a la izquierda. Mi casa está en la esquina, al lado de una farmacia. No está lejos: son diez minutos a pie. ¡Llámame si tienes problemas!
 
 # a2-3 | What happened yesterday | Say what you did
