@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COURSE, PHRASES, LANGS } from '../js/course.js';
-import { emptyState, words, plain, mark, heard, record, due, progress, options, tiles, lesson, reviewTasks, partIds, nextUp, distance } from '../js/coach.js';
+import { COURSE, PHRASES, LANGS, setOwn, phrase } from '../js/course.js';
+import { readLines, toLines, makePack, withPhrases, asPhrases, lessonsIn, packFile, openPack, STARTER } from '../js/packs.js';
+import { emptyState, words, plain, mark, heard, record, due, progress, options, tiles, lesson, reviewTasks, partIds, nextUp, distance, migrate, earn, level, worth, mistakes, mistakeTasks } from '../js/coach.js';
 
 const codes = Object.keys(LANGS);
 const state = (lang = 'es') => ({ ...emptyState(), lang });
@@ -77,4 +78,22 @@ test('progress is kept per language, and the next step moves on', () => {
   progress(s).done = { '0-a': 'x', '0-b': 'x', '0-talk': 'x' };
   assert.equal(nextUp(s), '1-a');
   s.lang = 'fr'; assert.equal(nextUp(s), '0-a');
+});
+
+test('points: harder questions earn more, and levels get longer', () => {
+  assert.ok(worth('type') > worth('build') && worth('build') > worth('choose')); assert.ok(worth('type', true) < worth('choose')); const s = state(); earn(s, 90, '2026-01-01'); earn(s, 20, '2026-01-02'); assert.equal(s.xp, 110); assert.equal(s.xpDays['2026-01-02'], 20);
+  assert.deepEqual([0, 99, 100, 249, 250].map((x) => level(x).n), [1, 1, 2, 2, 3]); assert.deepEqual(level(110), { n: 2, into: 10, size: 150 }); assert.equal(migrate({ prog: {}, days: { a: 4, b: 6 } }).xp, 100);
+});
+test('a mistake stays on the list until you get it right twice', () => {
+  const s = state(); record(s, '0-1', false); record(s, '0-2', true); assert.deepEqual(mistakes(s), ['0-1']); const k = mistakeTasks(mistakes(s), {}); assert.deepEqual(k.map((x) => x.kind), ['read', 'type']); for (const x of k) record(s, x.id, true); assert.deepEqual(mistakes(s), []);
+});
+test('packs read whatever people paste', () => {
+  assert.deepEqual(readLines('Cat | Gato\n\nDog\tPerro\tnote\nBird = Pájaro\ncat | gato\n"Hi","Hola"\n').good, [['Cat', 'Gato'], ['Dog', 'Perro'], ['Bird', 'Pájaro'], ['Hi', 'Hola']]); assert.deepEqual(readLines('ok | bien\nnothing here\na | b | c').bad, [2, 3]); assert.deepEqual(readLines('One, two | Uno, dos').good, [['One, two', 'Uno, dos']]);
+});
+test('editing a pack keeps what you know', () => { const k = makePack('es', 'x', [['a', '1'], ['b', '2'], ['c', '3']]); const e = withPhrases(k, [['c', '3'], ['b', '22'], ['d', '4']]); assert.equal(e.phrases[0].id, k.phrases[2].id); assert.equal(e.phrases[1].id, k.phrases[1].id); assert.equal(new Set(e.phrases.map((p) => p.id)).size, 3); assert.deepEqual(readLines(toLines(e)).good, [['c', '3'], ['b', '22'], ['d', '4']]); });
+test('packs save, open and make lessons that can be answered', () => {
+  const rows = readLines(STARTER.text).good; assert.equal(rows.length, 30); const k = openPack(packFile(makePack('es', 'Start', rows)), 'fr'); assert.equal(k.lang, 'es'); assert.equal(k.phrases.length, 30); assert.equal(openPack('Tree | Arbre', 'fr', 'Trees').title, 'Trees');
+  for (const bad of ['{}', '[]', '', '{"parley":"pack","lang":"__proto__","phrases":[["a","b"]]}', '{"parley":"pack","lang":"es","phrases":[[1,2]]}']) assert.throws(() => openPack(bad, 'es'));
+  setOwn(asPhrases([k])); for (const ids of lessonsIn(k)) for (const x of lesson(ids, { lang: 'es' })) { const p = phrase(x.id); if (['choose', 'read'].includes(x.kind)) { const o = options(p, x.kind === 'read' ? 'en' : 'es'); assert.equal(o.length, 4); assert.ok(o.includes(p)); assert.equal(new Set(o.map((y) => plain(y.es))).size, 4); } if (x.kind === 'build') { const l = tiles(p, 'es'); for (const w of words(p.es)) assert.ok(l.includes(w)); } }
+  assert.equal(options(PHRASES[0], 'fr').every((o) => o.fr), true, 'a Spanish pack never leaks into French'); setOwn([]);
 });

@@ -1,9 +1,21 @@
 // Marking answers, building lessons and scheduling reviews. Pure logic, no DOM.
 import { todayKey, addDays, streak } from './dates.js';
-import { COURSE, PHRASES, phrase } from './course.js';
+import { COURSE, known, phrase } from './course.js';
 
-export const emptyState = () => ({ v: 1, lang: null, prog: {}, days: {}, settings: { theme: 'auto', goal: 20, slow: false, speak: false } });
-export function migrate(s) { s.settings = { ...emptyState().settings, ...s.settings }; return s; }
+export const emptyState = () => ({ v: 1, lang: null, prog: {}, days: {}, xp: null, xpDays: {}, packs: [], settings: { theme: 'auto', goal: 20, slow: false, speak: false } });
+export function migrate(s) {
+  s.settings = { ...emptyState().settings, ...s.settings }; s.packs ||= []; s.xpDays ||= {};
+  // Answers given before points existed still count.
+  s.xp ??= Object.values(s.days).reduce((n, x) => n + x, 0) * 10; return s;
+}
+
+/* ---------- Points ---------- */
+const WORTH = { choose: 5, read: 5, listen: 8, build: 10, type: 15, speak: 15, reply: 10 };
+/** Harder questions earn more. A question that comes round again after a miss earns less. */
+export const worth = (kind, again) => (again ? 3 : WORTH[kind] || 0);
+export function earn(s, n, today = todayKey()) { s.xp = (s.xp || 0) + n; s.xpDays[today] = (s.xpDays[today] || 0) + n; return n; }
+/** Level 2 takes 100 points, and each level after takes 50 more than the last. */
+export function level(xp) { let n = 1; let from = 0; let size = 100; while (xp >= from + size) { from += size; size += 50; n += 1; } return { n, into: xp - from, size }; }
 /** Progress for the current language, made on first use. */
 export function progress(s) { return s.prog[s.lang] ||= { phrases: {}, done: {} }; }
 
@@ -43,6 +55,7 @@ export function record(s, id, right, today = todayKey()) {
   const p = progress(s).phrases[id] ||= { level: 0, due: today, seen: 0, wrong: 0, on: '' };
   p.seen += 1;
   s.days[today] = (s.days[today] || 0) + 1;
+  p.miss = right ? Math.max(0, (p.miss || 0) - 1) : 2;
   if (!right) { p.wrong += 1; p.level = Math.max(0, p.level - 2); p.due = addDays(today, 1); p.on = today; return; }
   // A phrase climbs at most one level a day, however often it comes up.
   if (p.on !== today) { p.level = Math.min(5, p.level + 1); p.on = today; p.due = addDays(today, GAPS[p.level]); }
@@ -50,6 +63,8 @@ export function record(s, id, right, today = todayKey()) {
 export function due(s, today = todayKey()) {
   return Object.entries(progress(s).phrases).filter(([id, p]) => p.due <= today && p.on !== today && phrase(id)).sort((a, b) => a[1].level - b[1].level || (a[1].due < b[1].due ? -1 : 1)).map(([id]) => id);
 }
+/** Phrases you got wrong and haven't yet got right twice since. */
+export const mistakes = (s) => Object.entries(progress(s).phrases).filter(([id, p]) => p.miss > 0 && phrase(id)).sort((a, b) => b[1].wrong - a[1].wrong).map(([id]) => id);
 export const daysInRow = (s, today) => streak(Object.keys(s.days), today);
 
 /* ---------- Lessons ---------- */
@@ -59,17 +74,18 @@ export function shuffle(list, rnd = Math.random) {
   return a;
 }
 /** Wrong choices: from the same unit first, never with the same text as the answer. */
-export function options(p, col, rnd = Math.random, n = 4) {
-  const pool = [...shuffle(PHRASES.filter((x) => x.unit === p.unit && x.id !== p.id), rnd), ...shuffle(PHRASES.filter((x) => x.unit !== p.unit), rnd)];
+export function options(p, col, rnd = Math.random, n = 4, lang = Object.keys(p).find((k) => k.length === 2 && k !== 'en')) {
+  const all = known(lang); const other = col === 'en' ? lang : 'en';
+  const pool = [...shuffle(all.filter((x) => x.unit === p.unit && x.id !== p.id), rnd), ...shuffle(all.filter((x) => x.unit !== p.unit), rnd)];
   const out = [p];
-  for (const x of pool) { if (out.length === n) break; if (!out.some((o) => o[col] === x[col])) out.push(x); }
+  for (const x of pool) { if (out.length === n) break; if (!out.some((o) => plain(o[col]) === plain(x[col]) || plain(o[other]) === plain(x[other]))) out.push(x); }
   return shuffle(out, rnd);
 }
 /** Tiles to build a phrase from, with a few that don't belong. */
 export function tiles(p, lang, rnd = Math.random) {
   const own = words(p[lang]);
   const have = new Set(own.map(plain));
-  const extra = shuffle(PHRASES.filter((x) => x.id !== p.id).flatMap((x) => words(x[lang])).filter((w) => !have.has(plain(w)) && plain(w).length > 1), rnd);
+  const extra = shuffle(known(lang).filter((x) => x.id !== p.id).flatMap((x) => words(x[lang])).filter((w) => !have.has(plain(w)) && plain(w).length > 1), rnd);
   const spare = [];
   for (const w of extra) { if (spare.length === (own.length > 4 ? 2 : 3)) break; if (!spare.some((x) => plain(x) === plain(w))) spare.push(w); }
   return shuffle([...own, ...spare], rnd);
@@ -91,6 +107,9 @@ export function lesson(ids, { lang, voice = false, speak = false, fresh = () => 
   return out.map((t) => (t.kind === 'build' && words(phrase(t.id)[lang]).length < 2 ? { ...t, kind: 'choose' } : t));
 }
 export const reviewTasks = (ids, o) => ids.slice(0, 15).map((id, k) => ({ id, kind: [o.voice ? 'listen' : 'read', 'type', words(phrase(id)[o.lang]).length > 1 ? 'build' : 'choose', o.speak ? 'speak' : 'type'][k % 4] }));
+
+/** Two looks at each mistake: recognise it, then write it. */
+export const mistakeTasks = (ids, o) => { const list = ids.slice(0, 8); return [...list.map((id, k) => ({ id, kind: o.voice && k % 2 ? 'listen' : 'read' })), ...list.map((id, k) => ({ id, kind: o.speak && k % 2 ? 'speak' : 'type' }))]; };
 
 export const partIds = (n, part) => COURSE[n].phrases.slice(part === 'a' ? 0 : 5, part === 'a' ? 5 : 10).map((p) => p.id);
 /** The first thing not yet done, in order. */

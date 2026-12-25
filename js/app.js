@@ -1,12 +1,17 @@
 import { $, $$, h, render, icon, toast, sheet, menu, download, pickFiles, applyTheme, segmented, isTyping, registerServiceWorker, confirmSheet } from './ui.js';
 import { createStore } from './store.js';
 import { todayKey } from './dates.js';
-import { LANGS, COURSE, phrase } from './course.js';
-import { emptyState, migrate, progress, words, plain, bare, mark, heard, record, due, daysInRow, options, tiles, lesson, reviewTasks, partIds, nextUp, shuffle } from './coach.js';
+import { LANGS, COURSE, phrase, setOwn } from './course.js';
+import { STARTER, readLines, toLines, withPhrases, makePack, asPhrases, lessonsIn, packFile, openPack } from './packs.js';
+import { emptyState, migrate, progress, words, plain, bare, mark, heard, record, due, daysInRow, options, tiles, lesson, reviewTasks, partIds, nextUp, shuffle, worth, earn, level, mistakes, mistakeTasks } from './coach.js';
 import { canSpeak, speak, canListen, listen } from './speech.js';
 
 const store = createStore({ key: 'parley.v1', empty: emptyState, migrate });
 const S = () => store.get();
+const syncPacks = () => setOwn(asPhrases(S().packs));
+store.subscribe(syncPacks); syncPacks();
+const REVISIT = ['review', 'mistakes'];
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const L = () => LANGS[S().lang];
 const app = $('#app');
 const go = (path) => { if (location.hash !== `#/${path}`) history.pushState(null, '', `#/${path}`); scrollTo(0, 0); route(); };
@@ -25,15 +30,18 @@ function home() {
   const s = S(); const p = progress(s); const next = nextUp(s); const n = due(s).length; const today = s.days[todayKey()] || 0; const goal = s.settings.goal; const run = daysInRow(s);
   const fresh = !Object.keys(p.phrases).length;
   const link = (u, part, label) => { const key = `${u.n}-${part}`; return h`<a href="#/${part === 'talk' ? 'talk' : 'learn'}/${key}" class="${key === next ? 'next' : ''}">${p.done[key] ? icon('check') : ''}${label}${p.done[key] ? h`<span class="vh">, done</span>` : ''}</a>`; };
+  const lv = level(s.xp || 0); const slips = mistakes(s); const packs = s.packs.filter((k) => k.lang === s.lang);
   chrome(h`<h1 lang="${s.lang}">${L().hi}</h1><p class="lead">${fresh ? 'Start with the first bubble. Learn ten phrases, then talk your way through the scene.' : next ? `Next: ${COURSE[+next.split('-')[0]].title.toLowerCase()}.` : 'You’ve been through every scene. Reviews will keep it all fresh.'}</p>
-    <div class="today"><div class="dots" role="img" aria-label="${today} of ${goal} answers today">${Array.from({ length: 5 }, (_, i) => h`<i class="${today >= ((i + 1) * goal) / 5 ? 'on' : ''}"></i>`)}</div><p>${today >= goal ? 'Goal met today' : `${goal - today} answers to go today`}${run > 1 ? `, ${run} days in a row` : ''}</p>${n ? h`<a class="btn primary" href="#/review">Review ${n} ${n === 1 ? 'phrase' : 'phrases'}</a>` : ''}</div>
-    <div class="thread">${COURSE.map((u) => h`<section class="bub unit ${u.n % 2 ? 'me' : ''}"><h2>${u.title}</h2><p>${u.about}</p><div class="acts">${link(u, 'a', 'Part 1')}${link(u, 'b', 'Part 2')}${link(u, 'talk', 'Talk')}</div></section>`)}</div>`);
+    <div class="today"><div class="dots" role="img" aria-label="${today} of ${goal} answers today">${Array.from({ length: 5 }, (_, i) => h`<i class="${today >= ((i + 1) * goal) / 5 ? 'on' : ''}"></i>`)}</div><p>${today >= goal ? 'Goal met today' : `${goal - today} answers to go today`}${run > 1 ? `, ${run} days in a row` : ''}</p>${n ? h`<a class="btn primary" href="#/review">Review ${n} ${n === 1 ? 'phrase' : 'phrases'}</a>` : ''}${slips.length ? h`<a class="btn" href="#/mistakes">Fix ${plural(slips.length, 'mistake')}</a>` : ''}</div>
+    ${s.xp ? h`<div class="xp"><b>Level ${lv.n}</b><div class="xpbar" role="img" aria-label="${lv.into} of ${lv.size} points to level ${lv.n + 1}"><i style="width:${(lv.into / lv.size) * 100}%"></i></div><span>${s.xp.toLocaleString()} XP${s.xpDays[todayKey()] ? `, ${s.xpDays[todayKey()]} today` : ''}</span></div>` : ''}
+    <div class="thread">${COURSE.map((u) => h`<section class="bub unit ${u.n % 2 ? 'me' : ''}"><h2>${u.title}</h2><p>${u.about}</p><div class="acts">${link(u, 'a', 'Part 1')}${link(u, 'b', 'Part 2')}${link(u, 'talk', 'Talk')}</div></section>`)}</div>
+    <h2 class="sec">Your packs</h2><p class="lead" style="font-size:17px">Phrases you choose, with the same lessons and reviews.</p><div class="packs">${packs.map((k) => h`<a href="#/pack/${k.id}"><b>${k.title}</b><span>${plural(k.phrases.length, 'phrase')}</span></a>`)}</div><div class="row wrap" style="margin-top:14px"><button class="btn" data-pack="new">Make a pack</button><button class="btn" data-pack="open">Open a pack file</button>${s.lang === STARTER.lang && !packs.some((k) => k.title === STARTER.title) ? h`<button class="btn" data-pack="starter">Add 30 starter words</button>` : ''}</div>`);
 }
 
 /* ---------- Lessons ---------- */
 let run = null;
 const opts = () => ({ lang: S().lang, voice: canSpeak(L().tag), speak: S().settings.speak && canListen() });
-function begin(key, ids, tasks) { run = { key, ids, tasks, at: 0, total: tasks.length, missed: new Set(), first: new Map(), state: 'ask' }; step(); }
+function begin(key, ids, tasks) { run = { key, ids, tasks, at: 0, total: tasks.length, xp: 0, missed: new Set(), first: new Map(), state: 'ask' }; step(); }
 const head = (pct) => h`<header class="ltop"><button class="icon-btn" data-quit aria-label="Stop">${icon('close')}</button><div class="track" role="progressbar" aria-label="Lesson progress" aria-valuenow="${Math.round(pct * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct * 100}%"></i></div></header>`;
 const TASKS = {
   meet: (p, t) => h`<p class="ask">New phrase</p><div class="bub say">${hear(t)}<div><strong lang="${S().lang}">${t}</strong><small>${p.en}</small></div></div>`,
@@ -63,13 +71,14 @@ function judge(right, note = '') {
   const t = run.tasks[run.at]; const p = phrase(t.id); const text = p[S().lang];
   if (!run.first.has(t.id)) run.first.set(t.id, right); else if (!right) run.first.set(t.id, false);
   // Only the last kind of question in a lesson proves you know it, so that one sets the level.
-  store.update((s) => { if (right && !['type', 'speak'].includes(t.kind) && run.key !== 'review') s.days[todayKey()] = (s.days[todayKey()] || 0) + 1; else record(s, t.id, right); });
+  const pts = right ? worth(t.kind, t.again) : 0; run.xp += pts;
+  store.update((s) => { earn(s, pts); if (right && !['type', 'speak'].includes(t.kind) && !REVISIT.includes(run.key)) s.days[todayKey()] = (s.days[todayKey()] || 0) + 1; else record(s, t.id, right); });
   if (!right) { run.missed.add(t.id); if (run.tasks.filter((x) => x.id === t.id && x.again).length < 2) run.tasks.push({ ...t, again: true }); }
   $$('.opts button, .tile, .typebox input, [data-mic]').forEach((b) => { b.disabled = true; });
   $(`[data-opt="${t.id}"]`)?.classList.add('right');
   const v = $('#verdict');
   v.className = `verdict ${right ? 'yes' : 'no'}`;
-  render(v, h`${hear(text, 'plain')}<div class="grow" role="status"><b>${right ? (note ? 'Nearly perfect' : shuffle(['Right', 'Exactly', 'That’s it', 'Yes'])[0]) : 'Not quite'}</b><div>${note || (right && t.kind !== 'listen' && t.kind !== 'read' ? '' : h`<span lang="${S().lang}">${text}</span> ${t.kind === 'listen' || t.kind === 'read' || !right ? h`<span class="muted">${p.en}</span>` : ''}`)}</div></div><button class="btn primary" data-next>Continue</button>`);
+  render(v, h`${hear(text, 'plain')}<div class="grow" role="status"><b>${right ? (note ? 'Nearly perfect' : shuffle(['Right', 'Exactly', 'That’s it', 'Yes'])[0]) : 'Not quite'}${pts ? h` <span class="pts">+${pts}</span>` : ''}</b><div>${note || (right && t.kind !== 'listen' && t.kind !== 'read' ? '' : h`<span lang="${S().lang}">${text}</span> ${t.kind === 'listen' || t.kind === 'read' || !right ? h`<span class="muted">${p.en}</span>` : ''}`)}</div></div><button class="btn primary" data-next>Continue</button>`);
   $('[data-next]').focus();
   if (t.kind !== 'speak') say(text);
 }
@@ -96,13 +105,14 @@ async function mic(b) {
   } catch (e) { if (run === t && $('#heard')) { $('#heard').textContent = e.message === 'not-allowed' ? 'Microphone blocked in your browser’s settings.' : 'Didn’t catch that. Tap to try again.'; b.disabled = false; } }
 }
 function finish() {
-  const r = run; const [n, part] = r.key.split('-');
-  if (r.key !== 'review') store.update((s) => { progress(s).done[r.key] = todayKey(); });
+  const r = run; const [n, part] = r.key.split('-'); const course = /^\d/.test(r.key); const bonus = r.missed.size ? 10 : 25; r.xp += bonus;
+  store.update((s) => { earn(s, bonus); if (!REVISIT.includes(r.key)) progress(s).done[r.key] = todayKey(); });
   const right = [...r.first.values()].filter(Boolean).length;
-  const after = part === 'a' ? [`learn/${n}-b`, 'Part 2'] : part === 'b' ? [`talk/${n}-talk`, 'Now talk'] : null;
-  render(app, h`<div class="lesson end"><header class="ltop"><a class="icon-btn" href="#/" aria-label="Close">${icon('close')}</a></header><main class="task room"><h1>${r.missed.size ? `${right} of ${r.first.size} first time` : 'All right first time'}</h1>
+  const more = r.key.startsWith('own:') ? r.key.split(':') : null; const pack = more && S().packs.find((k) => k.id === more[1]);
+  const after = pack ? (lessonsIn(pack)[+more[2] + 1] ? [`pack/${pack.id}/${+more[2] + 1}`, 'Next lesson'] : null) : part === 'a' ? [`learn/${n}-b`, 'Part 2'] : part === 'b' ? [`talk/${n}-talk`, 'Now talk'] : null;
+  render(app, h`<div class="lesson end"><header class="ltop"><a class="icon-btn" href="#/" aria-label="Close">${icon('close')}</a></header><main class="task room"><h1>${r.missed.size ? `${right} of ${r.first.size} first time` : 'All right first time'}</h1><p class="lead" style="color:var(--on-room)">+${r.xp} XP${r.missed.size ? '' : `, with ${bonus} for a clean run`}</p>
     <div class="bub"><ul>${r.ids.map((id) => h`<li>${hear(phrase(id)[S().lang], 'plain')}<span class="grow"><b lang="${S().lang}">${phrase(id)[S().lang]}</b><br><span class="muted">${phrase(id).en}</span></span>${r.missed.has(id) ? h`<span class="muted">Tomorrow</span>` : icon('check')}</li>`)}</ul></div>
-    ${r.key !== 'review' ? h`<p class="tip"><b>Good to know.</b> ${COURSE[+n].tips[S().lang]}</p>` : ''}</main><footer class="verdict"><a class="btn quiet" href="#/">Home</a>${after ? h`<a class="btn primary" href="#/${after[0]}">${after[1]}</a>` : ''}</footer></div>`);
+    ${course ? h`<p class="tip"><b>Good to know.</b> ${COURSE[+n].tips[S().lang]}</p>` : ''}</main><footer class="verdict"><a class="btn quiet" href="#/${pack ? `pack/${pack.id}` : ''}">${pack ? 'Back to the pack' : 'Home'}</a>${after ? h`<a class="btn primary" href="#/${after[0]}">${after[1]}</a>` : ''}</footer></div>`);
   run = null;
 }
 
@@ -135,21 +145,48 @@ function advance() {
 function reply(b) {
   const p = COURSE[chat.n].phrases[COURSE[chat.n].talk[chat.at].i];
   const right = b.dataset.reply === p.id;
-  store.update((s) => { if (right) s.days[todayKey()] = (s.days[todayKey()] || 0) + 1; else record(s, p.id, false); });
+  store.update((s) => { if (right && !b.parentElement.querySelector('.wrong')) earn(s, worth('reply')); if (right) s.days[todayKey()] = (s.days[todayKey()] || 0) + 1; else record(s, p.id, false); });
   if (!right) { chat.wrong += 1; b.classList.add('wrong'); b.disabled = true; toast(`That means “${phrase(b.dataset.reply).en}”`); return; }
   chat.lines.push({ who: 'me', p }); chat.at += 1; chat.opts = null; say(p[S().lang]);
   advance();
 }
 
+/* ---------- Your packs ---------- */
+function packPage(id) {
+  const k = S().packs.find((x) => x.id === id); if (!k || k.lang !== S().lang) { go(''); return; }
+  const p = progress(S()); const parts = lessonsIn(k);
+  chrome(h`<h1>${k.title}</h1><p class="lead">${plural(k.phrases.length, 'phrase')} in ${LANGS[k.lang].name}.</p><div class="bub unit" style="margin:22px 0;width:auto;max-width:none"><div class="acts">${parts.map((_, i) => { const done = p.done[`own:${id}:${i}`]; return h`<a href="#/pack/${id}/${i}" class="${done || parts.slice(0, i).some((__, j) => !p.done[`own:${id}:${j}`]) ? '' : 'next'}">${done ? icon('check') : ''}${parts.length > 1 ? `Lesson ${i + 1}` : 'Start'}</a>`; })}</div></div>
+    <div class="row wrap"><button class="btn" data-pack="edit" data-id="${id}">Edit</button><button class="btn" data-pack="save" data-id="${id}">Save as a file</button><button class="btn" data-pack="delete" data-id="${id}">Delete</button></div>${bookRows(k.phrases.map((x) => phrase(x.id)).filter(Boolean))}`);
+}
+function packSheet(k) {
+  const sh = sheet({ title: k ? 'Edit pack' : 'Make a pack', className: 'wide', body: h`<form id="kf"><label class="field"><span>Name</span><input name="title" required maxlength="60" value="${k?.title}" placeholder="Words for Friday's class" autocomplete="off"></label><label class="field"><span>Phrases, one a line: English | ${L().name}</span><textarea name="text" rows="10" required spellcheck="false" placeholder="Where is my bag? | ${{ es: '¿Dónde está mi bolsa?', fr: 'Où est mon sac ?', de: 'Wo ist meine Tasche?', it: 'Dov’è la mia borsa?' }[S().lang]}">${k ? toLines(k) : ''}</textarea></label><p class="muted" id="kn" aria-live="polite">You can paste two columns from a spreadsheet.</p></form>`, foot: h`<button class="btn" type="button" data-close>Cancel</button><button class="btn primary" form="kf">${k ? 'Save' : 'Make pack'}</button>` });
+  const f = $('form', sh.el); f.title.focus();
+  const count = () => { const { good, bad } = readLines(f.text.value); $('#kn', sh.el).textContent = bad.length ? `${plural(good.length, 'phrase')}. ${bad.length === 1 ? 'Line' : 'Lines'} ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ' and more' : ''} can't be read: put one | between the English and the ${L().name}.` : good.length ? plural(good.length, 'phrase') : 'You can paste two columns from a spreadsheet.'; return { good, bad }; };
+  f.text.addEventListener('input', count);
+  f.addEventListener('submit', (e) => {
+    e.preventDefault(); const { good, bad } = count(); if (bad.length || !good.length) { f.text.focus(); return; } const title = f.title.value.trim() || 'My pack'; const made = k ? { ...withPhrases(k, good), title } : makePack(S().lang, title, good);
+    store.update((s) => { if (k) s.packs[s.packs.findIndex((x) => x.id === k.id)] = made; else s.packs.push(made); }, 'Pack'); sh.close(); go(`pack/${made.id}`);
+  });
+}
+async function packAction(what, id) {
+  const k = S().packs.find((x) => x.id === id); const add = (made) => { store.update((s) => { s.lang = made.lang; s.packs.push(made); }, 'Pack'); go(`pack/${made.id}`); };
+  if (what === 'new') packSheet();
+  if (what === 'edit') packSheet(k);
+  if (what === 'starter') add(makePack(STARTER.lang, STARTER.title, readLines(STARTER.text).good));
+  if (what === 'save') download(`${k.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'pack'}.json`, packFile(k));
+  if (what === 'delete') { store.update((s) => { s.packs = s.packs.filter((x) => x.id !== id); }, 'Delete pack'); go(''); toast('Pack deleted', { action: 'Undo', onAction: () => { store.undo(); route(); } }); }
+  if (what === 'open') { const [f] = await pickFiles('.json,.csv,.tsv,.txt'); if (!f) return; try { const made = openPack(await f.text(), S().lang, f.name.replace(/\.\w+$/, '')); add(made); toast(`${plural(made.phrases.length, 'phrase')} added`); } catch { toast("No phrases found in that file. Use one line each: English | translation."); } }
+}
+
 /* ---------- Phrasebook and settings ---------- */
+const bookRows = (l) => { const p = progress(S()).phrases; return h`<div class="book">${l.map((x) => { const k = p[x.id]?.level || 0; return h`<div><span class="grow"><b lang="${S().lang}">${x[S().lang]}</b><span>${x.en}</span></span><span class="lvl" role="img" aria-label="Level ${k} of 5">${[1, 2, 3, 4, 5].map((i) => h`<i class="${i <= k ? 'on' : ''}"></i>`)}</span>${hear(x[S().lang], 'plain')}</div>`; })}</div>`; };
 let q = '';
 function phrases() {
-  const p = progress(S()).phrases;
   chrome(h`<h1>Phrasebook</h1><input type="search" id="q" value="${q}" placeholder="Search in English or ${L().name}" aria-label="Search phrases"><div id="pl"></div>`);
   const draw = () => {
     const hit = (x) => bare(`${x.en} ${x[S().lang]}`).includes(bare(q));
-    const units = COURSE.map((u) => [u, u.phrases.filter(hit)]).filter(([, l]) => l.length);
-    render($('#pl'), units.length ? units.map(([u, l]) => h`<h2 class="sec">${u.title}</h2><div class="book">${l.map((x) => { const k = p[x.id]?.level || 0; return h`<div><span class="grow"><b lang="${S().lang}">${x[S().lang]}</b><span>${x.en}</span></span><span class="lvl" role="img" aria-label="Level ${k} of 5">${[1, 2, 3, 4, 5].map((i) => h`<i class="${i <= k ? 'on' : ''}"></i>`)}</span>${hear(x[S().lang], 'plain')}</div>`; })}</div>`) : h`<p class="lead" style="margin-top:20px;color:var(--on-room)">No phrase matches.</p>`);
+    const units = [...COURSE, ...S().packs.filter((k) => k.lang === S().lang).map((k) => ({ title: k.title, phrases: k.phrases.map((x) => phrase(x.id)).filter(Boolean) }))].map((u) => [u, u.phrases.filter(hit)]).filter(([, l]) => l.length);
+    render($('#pl'), units.length ? units.map(([u, l]) => h`<h2 class="sec">${u.title}</h2>${bookRows(l)}`) : h`<p class="lead" style="margin-top:20px;color:var(--on-room)">No phrase matches.</p>`);
   };
   draw();
   $('#q').addEventListener('input', (e) => { q = e.target.value; draw(); });
@@ -191,6 +228,7 @@ app.addEventListener('click', async (e) => {
   if ('mic' in d) mic(t);
   if (d.reply) reply(t);
   if ('again' in d) talk(chat.n);
+  if (d.pack) packAction(d.pack, d.id);
 });
 app.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-char]')) e.preventDefault(); });
 app.addEventListener('submit', (e) => { e.preventDefault(); if (run?.state === 'ask') check(); });
@@ -210,6 +248,9 @@ function route() {
   if (view === 'learn' && COURSE[n] && ['a', 'b'].includes(part)) { const ids = partIds(n, part); const seen = progress(S()).phrases; begin(key, ids, lesson(ids, { ...opts(), fresh: (id) => !seen[id] })); }
   else if (view === 'talk' && COURSE[n]) talk(+n);
   else if (view === 'review') { const ids = due(S()).slice(0, 15); if (ids.length) begin('review', ids, reviewTasks(ids, opts())); else go(''); }
+  else if (view === 'mistakes') { const ids = mistakes(S()).slice(0, 8); if (ids.length) begin('mistakes', ids, mistakeTasks(ids, opts())); else go(''); }
+  else if (view === 'pack' && location.hash.split('/')[3]) { const i = +location.hash.split('/')[3]; const ids = lessonsIn(S().packs.find((k) => k.id === key && k.lang === S().lang) || { phrases: [] })[i]; const seen = progress(S()).phrases; if (ids) begin(`own:${key}:${i}`, ids, lesson(ids, { ...opts(), fresh: (id) => !seen[id] })); else go(''); }
+  else if (view === 'pack') { run = null; packPage(key); }
   else { run = null; if (view === 'phrases') phrases(); else home(); }
 }
 addEventListener('popstate', () => { scrollTo(0, 0); route(); });
